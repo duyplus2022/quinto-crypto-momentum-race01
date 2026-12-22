@@ -21,7 +21,7 @@ and heavily penalizes variance.
   the gamma = 10 variance penalty stays small.
 - **Risk:** a -2% stop-loss per position with a 30-minute re-entry
   cooldown; positions flatten five minutes before the deadline.
-- **Activity floor:** until 14 fills are banked (the gate needs 10), a
+- **Activity floor:** until 20 fills are banked (the gate needs 10), a
   small alternating buy/sell rotation on SOL-USD runs every 15 minutes.
 - **Tagging:** every race order carries `client_order_id`
   `mf1.<commit8>.<n>` with a persistent, monotonically increasing counter.

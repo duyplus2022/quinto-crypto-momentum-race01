@@ -11,7 +11,7 @@ variance penalty punishes lottery-style sizing:
   while it is down; total exposure therefore stays under ~36% of equity.
 * Risk: a -2% stop-loss on each open position, then a 30-minute cooldown
   for that symbol before it may re-enter.
-* Activity floor: the race needs >= 10 in-window fills, so until 14 fills
+* Activity floor: the race needs >= 10 in-window fills, so until 20 fills
   are banked the bot also runs a small alternating buy/sell rotation on
   SOL-USD every 15 minutes (about $600 a leg, near-flat on net).
 * Every order is tagged client_order_id = "mf1.<commit8>.<n>" with a
@@ -60,7 +60,7 @@ COOLDOWN_SECONDS = 30 * 60
 ROTATION_SYMBOL = "SOL-USD"
 ROTATION_USD = 600.0
 ROTATION_EVERY_SECONDS = 15 * 60
-FILLS_TARGET = 14
+FILLS_TARGET = 20
 USER_AGENT = "quinto-crypto-momentum/1.0"
 
 
@@ -174,6 +174,19 @@ class Bot:
         record = accepted.get("order", accepted)
         status = str(record.get("status", "?"))
         filled = float(record.get("filled_qty") or 0)
+        # Market fills land asynchronously (~0.3s), so the acceptance
+        # response usually shows filled_qty 0; poll the order once to
+        # learn the real fill before counting it toward the gate.
+        order_id = record.get("id")
+        if filled <= 0 and order_id:
+            time.sleep(1.5)
+            try:
+                settled = api(f"/v1/orders/{order_id}")
+                settled = settled.get("order", settled)
+                status = str(settled.get("status", status))
+                filled = float(settled.get("filled_qty") or 0)
+            except Exception as exc:
+                log(f"fill check failed for {client_id}: {exc}")
         if filled > 0:
             self.fills += 1
         log(f"{side} {qty:.6f} {symbol} id={client_id} status={status} "
@@ -232,6 +245,10 @@ class Bot:
             trend_up = fast > slow * (1 + TREND_BAND)
             trend_down = fast < slow * (1 - TREND_BAND)
             target_usd = equity * MAX_FRAC_PER_SYMBOL if trend_up else 0.0
+            # The rotation leg on SOL-USD is held until its own sell leg;
+            # the trend logic must not dump it the very next cycle.
+            if symbol == ROTATION_SYMBOL and self.rotation_long:
+                target_usd = max(target_usd, ROTATION_USD)
             if self.halted or now < self.cooldown_until.get(symbol, 0):
                 target_usd = 0.0
             delta_usd = target_usd - qty_held * price
